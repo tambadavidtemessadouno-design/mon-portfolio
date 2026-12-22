@@ -6,49 +6,98 @@ require_once "../config/database.php";
 
 /*
 |--------------------------------------------------------------------------
-| Vérification de connexion + rôle admin
+| PROTECTION DE LA PAGE
 |--------------------------------------------------------------------------
 */
 
 if (!isset($_SESSION["user_id"])) {
-    header("Location: ../auth/login.php");
+    header("Location: ../Auth/login.php");
     exit;
 }
 
-if ($_SESSION["role"] !== "admin") {
+if (($_SESSION["role"] ?? "") !== "admin") {
     header("Location: ../membre/dashboard.php");
     exit;
 }
 
 /*
 |--------------------------------------------------------------------------
-| Liste des membres avec leurs statistiques de paiement
+| FONCTION DE SECURISATION
 |--------------------------------------------------------------------------
 */
 
-$membres = $pdo->query("
-    SELECT
-        u.id,
-        u.nom,
-        u.prenom,
-        u.email,
-        u.telephone,
-        u.created_at,
-        COUNT(p.id) AS nombre_paiements,
-        COALESCE(SUM(CASE WHEN p.statut = 'confirme' THEN p.montant ELSE 0 END), 0) AS total_paye
-    FROM users u
-    LEFT JOIN paiements p ON p.membre_id = u.id
-    WHERE u.role = 'membre'
-    GROUP BY u.id, u.nom, u.prenom, u.email, u.telephone, u.created_at
-    ORDER BY u.created_at DESC
-")->fetchAll(PDO::FETCH_ASSOC);
+function securiser($valeur) {
+    return htmlspecialchars(
+        (string)($valeur ?? ""),
+        ENT_QUOTES,
+        "UTF-8"
+    );
+}
 
-$total_membres = count($membres);
+/*
+|--------------------------------------------------------------------------
+| RECUPERATION DES MEMBRES
+|--------------------------------------------------------------------------
+*/
+
+try {
+
+    $sql = "
+        SELECT
+            u.id,
+            u.nom,
+            u.prenom,
+            u.email,
+            u.telephone,
+            u.created_at,
+
+            COALESCE(p.nombre_paiements, 0)
+                AS nombre_paiements,
+
+            COALESCE(p.total_paye, 0)
+                AS total_paye
+
+        FROM users u
+
+        LEFT JOIN (
+            SELECT
+                membre_id,
+                COUNT(id) AS nombre_paiements,
+
+                SUM(
+                    CASE
+                        WHEN statut = 'confirme'
+                        THEN montant
+                        ELSE 0
+                    END
+                ) AS total_paye
+
+            FROM paiements
+
+            GROUP BY membre_id
+
+        ) p ON p.membre_id = u.id
+
+        WHERE u.role = 'membre'
+
+        ORDER BY u.created_at DESC
+    ";
+
+    $stmt = $pdo->query($sql);
+
+    $membres = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $total_membres = count($membres);
+
+} catch (PDOException $e) {
+
+    die("Erreur de récupération des membres : "
+        . securiser($e->getMessage()));
+}
 
 ?>
 
 <!DOCTYPE html>
-
 <html lang="fr">
 
 <head>
@@ -77,9 +126,11 @@ $total_membres = count($membres);
             background: #174477;
             color: white;
             padding: 20px 40px;
+
             display: flex;
             justify-content: space-between;
             align-items: center;
+
             flex-wrap: wrap;
         }
 
@@ -99,23 +150,33 @@ $total_membres = count($membres);
         }
 
         .header a:hover {
-            text-decoration: underline;
+            color: #ffc107;
         }
 
         .container {
             width: 92%;
-            max-width: 1100px;
+            max-width: 1200px;
             margin: 40px auto;
         }
 
         .titre h2 {
             color: #174477;
-            margin-bottom: 5px;
         }
 
-        .titre p {
-            color: #666;
-            margin-top: 0;
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.06);
+        }
+
+        .badge-count {
+            background: #174477;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-weight: bold;
         }
 
         .table-card {
@@ -132,15 +193,15 @@ $total_membres = count($membres);
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 10px;
-            margin-bottom: 15px;
+            gap: 15px;
+            margin-bottom: 20px;
         }
 
         #recherche {
-            padding: 10px 14px;
+            padding: 12px;
             border: 1px solid #ccc;
             border-radius: 7px;
-            width: 260px;
+            width: 280px;
             max-width: 100%;
         }
 
@@ -151,22 +212,22 @@ $total_membres = count($membres);
 
         th, td {
             text-align: left;
-            padding: 12px 10px;
+            padding: 14px 10px;
             border-bottom: 1px solid #eee;
-            white-space: nowrap;
         }
 
         th {
+            background: #eef4fa;
             color: #174477;
-            font-size: 14px;
-            text-transform: uppercase;
+            font-size: 13px;
         }
 
-        .badge-count {
-            background: #eef5ff;
-            color: #174477;
-            padding: 3px 10px;
-            border-radius: 12px;
+        tr:hover {
+            background: #f8fbff;
+        }
+
+        .montant {
+            color: #198754;
             font-weight: bold;
         }
 
@@ -174,6 +235,16 @@ $total_membres = count($membres);
             text-align: center;
             padding: 50px 20px;
             color: #888;
+        }
+
+        .retour {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 10px 18px;
+            background: #174477;
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
         }
 
         @media (max-width: 600px) {
@@ -184,8 +255,12 @@ $total_membres = count($membres);
 
             .header nav {
                 flex-direction: column;
-                gap: 10px;
-                margin-top: 15px;
+                gap: 12px;
+                margin-top: 20px;
+            }
+
+            .container {
+                width: 95%;
             }
 
             #recherche {
@@ -206,59 +281,156 @@ $total_membres = count($membres);
 
     <nav>
 
-        <a href="dashboard.php">📊 Tableau de bord</a>
-        <a href="membres.php">👥 Membres</a>
-        <a href="cotisations.php">💰 Cotisations</a>
-        <a href="rapports.php">📈 Rapports</a>
-        <a href="../auth/logout.php">🚪 Déconnexion</a>
+        <a href="dashboard.php">
+            📊 Tableau de bord
+        </a>
+
+        <a href="membres.php">
+            👥 Membres
+        </a>
+
+        <a href="cotisations.php">
+            💰 Cotisations
+        </a>
+
+        <a href="paiements.php">
+            💳 Paiements
+        </a>
+
+        <a href="rapports.php">
+            📈 Rapports
+        </a>
+
+        <a href="../Auth/logout.php">
+            🚪 Déconnexion
+        </a>
 
     </nav>
 
 </header>
 
+
 <div class="container">
 
     <div class="titre">
+
         <h2>👥 Gestion des membres</h2>
+
         <p>
-            <span class="badge-count"><?= $total_membres ?></span>
-            membre(s) inscrit(s) sur la plateforme AJEVAM.
+            Administration des membres de l'association AJEVAM.
         </p>
+
     </div>
+
+
+    <div class="stat-card">
+
+        <h3>Nombre total de membres</h3>
+
+        <span class="badge-count">
+
+            <?= $total_membres ?>
+
+        </span>
+
+    </div>
+
 
     <div class="table-card">
 
         <div class="table-header">
+
             <h3>Liste des membres</h3>
-            <input type="text" id="recherche" placeholder="🔎 Rechercher un membre...">
+
+            <input
+                type="text"
+                id="recherche"
+                placeholder="🔎 Rechercher un membre..."
+            >
+
         </div>
 
-        <?php if (count($membres) > 0): ?>
+
+        <?php if ($total_membres > 0): ?>
 
             <table id="tableMembres">
 
                 <thead>
+
                     <tr>
-                        <th>Nom</th>
+
+                        <th>ID</th>
+
+                        <th>Nom complet</th>
+
                         <th>Email</th>
+
                         <th>Téléphone</th>
-                        <th>Inscrit le</th>
+
+                        <th>Date d'inscription</th>
+
                         <th>Paiements</th>
+
                         <th>Total payé</th>
+
                     </tr>
+
                 </thead>
+
 
                 <tbody>
 
                 <?php foreach ($membres as $m): ?>
 
                     <tr>
-                        <td><?= htmlspecialchars($m["prenom"] . " " . $m["nom"]) ?></td>
-                        <td><?= htmlspecialchars($m["email"]) ?></td>
-                        <td><?= htmlspecialchars($m["telephone"] ?: "-") ?></td>
-                        <td><?= date("d/m/Y", strtotime($m["created_at"])) ?></td>
-                        <td><?= (int)$m["nombre_paiements"] ?></td>
-                        <td><strong><?= number_format((float)$m["total_paye"], 2, ",", " ") ?> DH</strong></td>
+
+                        <td>
+                            <?= (int)$m["id"] ?>
+                        </td>
+
+                        <td>
+                            <?= securiser(
+                                $m["prenom"] . " " . $m["nom"]
+                            ) ?>
+                        </td>
+
+                        <td>
+                            <?= securiser($m["email"]) ?>
+                        </td>
+
+                        <td>
+                            <?= securiser(
+                                $m["telephone"] ?: "-"
+                            ) ?>
+                        </td>
+
+                        <td>
+
+                            <?= !empty($m["created_at"])
+                                ? date(
+                                    "d/m/Y",
+                                    strtotime($m["created_at"])
+                                )
+                                : "-"
+                            ?>
+
+                        </td>
+
+                        <td>
+                            <?= (int)$m["nombre_paiements"] ?>
+                        </td>
+
+                        <td class="montant">
+
+                            <?= number_format(
+                                (float)$m["total_paye"],
+                                2,
+                                ",",
+                                " "
+                            ) ?> DH
+
+                        </td>
+
                     </tr>
 
                 <?php endforeach; ?>
@@ -267,32 +439,54 @@ $total_membres = count($membres);
 
             </table>
 
+
         <?php else: ?>
 
             <div class="vide">
-                <div style="font-size:50px;">👥</div>
-                <h3>Aucun membre</h3>
-                <p>Aucun membre ne s'est encore inscrit.</p>
+
+                <div style="font-size:50px;">
+                    👥
+                </div>
+
+                <h3>Aucun membre inscrit</h3>
+
+                <p>
+                    Les membres inscrits apparaîtront ici.
+                </p>
+
             </div>
 
         <?php endif; ?>
 
     </div>
 
+
+    <a href="dashboard.php" class="retour">
+        ← Retour au tableau de bord
+    </a>
+
 </div>
+
 
 <script>
 
 const recherche = document.getElementById("recherche");
 
-recherche.addEventListener("keyup", function () {
+recherche.addEventListener("input", function () {
 
     const texte = this.value.toLowerCase();
-    const lignes = document.querySelectorAll("#tableMembres tbody tr");
+
+    const lignes = document.querySelectorAll(
+        "#tableMembres tbody tr"
+    );
 
     lignes.forEach(function (ligne) {
+
         const contenu = ligne.textContent.toLowerCase();
-        ligne.style.display = contenu.includes(texte) ? "" : "none";
+
+        ligne.style.display =
+            contenu.includes(texte) ? "" : "none";
+
     });
 
 });
