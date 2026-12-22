@@ -3,68 +3,89 @@
 require_once "../config/database.php";
 
 $message = "";
+$type_message = "";
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $nom = trim($_POST["nom"]);
-    $prenom = trim($_POST["prenom"]);
-    $email = trim($_POST["email"]);
-    $telephone = trim($_POST["telephone"]);
-    $mot_de_passe = $_POST["mot_de_passe"];
+    // Récupération des données
+    $nom = trim($_POST["nom"] ?? "");
+    $prenom = trim($_POST["prenom"] ?? "");
+    $email = trim($_POST["email"] ?? "");
+    $telephone = trim($_POST["telephone"] ?? "");
+    $mot_de_passe = $_POST["mot_de_passe"] ?? "";
 
+    // Vérification des champs
     if (
         empty($nom) ||
         empty($prenom) ||
         empty($email) ||
+        empty($telephone) ||
         empty($mot_de_passe)
     ) {
 
-        $message = "Veuillez remplir tous les champs obligatoires.";
+        $message = "Veuillez remplir tous les champs.";
+        $type_message = "error";
 
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 
         $message = "Adresse email invalide.";
+        $type_message = "error";
 
-    } elseif (strlen($mot_de_passe) < 6) {
+    } elseif (strlen($mot_de_passe) < 8) {
 
-        $message = "Le mot de passe doit contenir au moins 6 caractères.";
+        $message = "Le mot de passe doit contenir au moins 8 caractères.";
+        $type_message = "error";
 
     } else {
 
-        $verification = $pdo->prepare(
-            "SELECT id FROM users WHERE email = ?"
-        );
+        try {
 
-        $verification->execute([$email]);
-
-        if ($verification->fetch()) {
-
-            $message = "Cette adresse email existe déjà.";
-
-        } else {
-
-            $hash = password_hash(
-                $mot_de_passe,
-                PASSWORD_DEFAULT
+            // Vérifier si l'email existe déjà
+            $verification = $pdo->prepare(
+                "SELECT id FROM users WHERE email = ?"
             );
 
-            $sql = "
-                INSERT INTO users
-                (nom, prenom, email, telephone, mot_de_passe)
-                VALUES (?, ?, ?, ?, ?)
-            ";
+            $verification->execute([$email]);
 
-            $stmt = $pdo->prepare($sql);
+            if ($verification->fetch()) {
 
-            $stmt->execute([
-                $nom,
-                $prenom,
-                $email,
-                $telephone,
-                $hash
-            ]);
+                $message = "Cette adresse email existe déjà.";
+                $type_message = "error";
 
-            $message = "Inscription réussie. Vous pouvez maintenant vous connecter.";
+            } else {
+
+                // Chiffrer le mot de passe
+                $hash = password_hash(
+                    $mot_de_passe,
+                    PASSWORD_DEFAULT
+                );
+
+                // Enregistrer le nouvel utilisateur
+                $sql = "INSERT INTO users
+                        (nom, prenom, email, telephone, mot_de_passe, role)
+                        VALUES (?, ?, ?, ?, ?, ?)";
+
+                $stmt = $pdo->prepare($sql);
+
+                $stmt->execute([
+                    $nom,
+                    $prenom,
+                    $email,
+                    $telephone,
+                    $hash,
+                    "membre"
+                ]);
+
+                $message = "Inscription réussie ! Vous pouvez maintenant vous connecter.";
+                $type_message = "success";
+
+            }
+
+        } catch (PDOException $e) {
+
+            $message = "Une erreur est survenue lors de l'inscription.";
+            $type_message = "error";
+
         }
     }
 }
@@ -86,6 +107,46 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     <link rel="stylesheet"
           href="../assets/css/style.css">
 
+    <style>
+
+        .hero {
+            max-width: 500px;
+            margin: 50px auto;
+            padding: 30px;
+        }
+
+        .hero input {
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            box-sizing: border-box;
+        }
+
+        .hero button {
+            width: 100%;
+            padding: 12px;
+            margin-top: 15px;
+            cursor: pointer;
+        }
+
+        .message {
+            padding: 12px;
+            margin-bottom: 15px;
+            border-radius: 5px;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+    </style>
+
 </head>
 
 <body>
@@ -94,74 +155,74 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     <h1>Inscription AJEVAM</h1>
 
-    <?php if ($message): ?>
+    <?php if (!empty($message)): ?>
 
-        <p>
+        <div class="message <?= htmlspecialchars($type_message) ?>">
+
             <?= htmlspecialchars($message) ?>
-        </p>
+
+        </div>
 
     <?php endif; ?>
 
-
-    <form method="POST"
-          style="width:400px; max-width:100%;">
+    <form method="POST">
 
         <input
             type="text"
             name="nom"
             placeholder="Nom"
+            value="<?= htmlspecialchars($_POST['nom'] ?? '') ?>"
             required
-            style="width:100%; padding:12px; margin:8px 0;"
         >
 
         <input
             type="text"
             name="prenom"
             placeholder="Prénom"
+            value="<?= htmlspecialchars($_POST['prenom'] ?? '') ?>"
             required
-            style="width:100%; padding:12px; margin:8px 0;"
         >
 
         <input
             type="email"
             name="email"
             placeholder="Adresse email"
+            value="<?= htmlspecialchars($_POST['email'] ?? '') ?>"
             required
-            style="width:100%; padding:12px; margin:8px 0;"
         >
 
         <input
             type="tel"
             name="telephone"
             placeholder="Téléphone"
-            style="width:100%; padding:12px; margin:8px 0;"
+            value="<?= htmlspecialchars($_POST['telephone'] ?? '') ?>"
+            required
         >
 
         <input
             type="password"
             name="mot_de_passe"
-            placeholder="Mot de passe"
+            placeholder="Mot de passe (8 caractères minimum)"
+            minlength="8"
             required
-            style="width:100%; padding:12px; margin:8px 0;"
         >
 
-        <button
-            type="submit"
-            class="btn"
-            style="border:0; cursor:pointer;"
-        >
+        <button type="submit" class="btn">
+
             Créer mon compte
+
         </button>
 
     </form>
 
-    <br>
+    <p>
+        Vous avez déjà un compte ?
 
-    <a href="login.php">
-        J'ai déjà un compte
-    </a>
+        <a href="login.php">Connectez-vous</a>
+    </p>
 
 </div>
 
 </body>
+
 </html>
